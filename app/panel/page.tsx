@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { kullanicininUyeligi } from "@/lib/uyelik";
 import { cikisYap } from "../actions";
 
 export const metadata: Metadata = { title: "Panel" };
@@ -31,6 +32,11 @@ async function KullaniciBilgisi() {
     redirect("/giris");
   }
 
+  const uyelik = await kullanicininUyeligi(supabase, user.id);
+  if (!uyelik) {
+    redirect("/atolye-olustur");
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <p className="text-zinc-700 dark:text-zinc-300">
@@ -40,6 +46,14 @@ async function KullaniciBilgisi() {
           {user.email}
         </span>
       </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-zinc-50 p-4 text-sm dark:bg-zinc-900">
+        <dt className="text-zinc-500 dark:text-zinc-400">Atölye</dt>
+        <dd className="break-words font-medium">{uyelik.atolyeAdi}</dd>
+        <dt className="text-zinc-500 dark:text-zinc-400">Rolünüz</dt>
+        <dd className="font-medium">
+          {uyelik.rol === "owner" ? "Sahip" : "Üye"}
+        </dd>
+      </dl>
       <form action={cikisYap}>
         <button
           type="submit"

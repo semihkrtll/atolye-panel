@@ -35,8 +35,12 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims;
 
-  // Giriş yapmamış kişiyi /panel'den /giris'e yönlendir.
-  if (!user && request.nextUrl.pathname.startsWith("/panel")) {
+  // Giriş yapmamış kişiyi korunan sayfalardan /giris'e yönlendir.
+  const korunanYollar = ["/panel", "/atolye-olustur"];
+  const korunanSayfa = korunanYollar.some((yol) =>
+    request.nextUrl.pathname.startsWith(yol),
+  );
+  if (!user && korunanSayfa) {
     const url = request.nextUrl.clone();
     url.pathname = "/giris";
     const redirect = NextResponse.redirect(url);

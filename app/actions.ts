@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { kullanicininUyeligi } from "@/lib/uyelik";
 
 export type FormDurumu = {
   hata?: string;
@@ -50,7 +51,7 @@ export async function girisYap(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data, error } = await supabase.auth.signInWithPassword({
     email,
     password: sifre,
   });
@@ -59,7 +60,9 @@ export async function girisYap(
     return { hata: hataMesaji(error.code), email };
   }
 
-  redirect("/panel");
+  // Hiçbir atölyenin üyesi değilse önce atölye oluşturmaya gönder.
+  const uyelik = await kullanicininUyeligi(supabase, data.user.id);
+  redirect(uyelik ? "/panel" : "/atolye-olustur");
 }
 
 export async function kayitOl(
@@ -91,15 +94,72 @@ export async function kayitOl(
     return { hata: hataMesaji("user_already_exists"), email };
   }
 
-  // Oturum oluştuysa (e-posta doğrulaması kapalı) doğrudan panele git.
+  // Oturum oluştuysa (e-posta doğrulaması kapalı) yeni kullanıcının henüz
+  // atölyesi olamayacağı için doğrudan atölye oluşturmaya git.
   if (data.session) {
-    redirect("/panel");
+    redirect("/atolye-olustur");
   }
 
   return {
     mesaj:
       "Kayıt başarılı! Hesabınızı etkinleştirmek için e-postanıza gelen bağlantıya tıklayın, ardından giriş yapın.",
   };
+}
+
+export type AtolyeFormDurumu = {
+  hata?: string;
+  ad?: string;
+};
+
+// create_workshop fonksiyonunun Postgres hata kodlarını Türkçeye çevirir.
+function atolyeHataMesaji(kod?: string): string {
+  switch (kod) {
+    case "42501": // giriş yok / yetki yok
+      return "Atölye oluşturmak için giriş yapmalısınız.";
+    case "22023": // boş ad
+      return "Atölye adı boş olamaz.";
+    case "23514": // tablo kuralı: ad 1-100 karakter
+      return "Atölye adı en fazla 100 karakter olabilir.";
+    default:
+      return "Atölye oluşturulamadı. Lütfen tekrar deneyin.";
+  }
+}
+
+export async function atolyeOlustur(
+  _onceki: AtolyeFormDurumu,
+  formData: FormData,
+): Promise<AtolyeFormDurumu> {
+  const ad = String(formData.get("ad") ?? "").trim();
+
+  if (!ad) {
+    return { hata: "Atölye adı boş olamaz.", ad };
+  }
+  if (ad.length > 100) {
+    return { hata: "Atölye adı en fazla 100 karakter olabilir.", ad };
+  }
+
+  const supabase = await createClient();
+
+  // Server Action'lar da birer giriş kapısıdır: oturumu burada da doğrula.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    redirect("/giris");
+  }
+
+  // Zaten bir atölyesi varsa yenisini oluşturma, panele gönder.
+  // (Sayfadaki yönlendirme atlatılıp form doğrudan gönderilirse diye.)
+  if (await kullanicininUyeligi(supabase, user.id)) {
+    redirect("/panel");
+  }
+
+  const { error } = await supabase.rpc("create_workshop", { name: ad });
+  if (error) {
+    return { hata: atolyeHataMesaji(error.code), ad };
+  }
+
+  redirect("/panel");
 }
 
 export async function cikisYap() {
